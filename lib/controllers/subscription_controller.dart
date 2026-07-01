@@ -50,6 +50,26 @@ class SubscriptionController extends GetxController {
   bool isRestore = true; // This variable is used to stop multiple api call from the stream
   bool isShowFreeTrial = false; // This variable is used to get the status of free trial
 
+  PurchaseIOS? _asPurchaseIOS(Purchase purchase) =>
+      purchase is PurchaseIOS ? purchase : null;
+
+  String? _originalTransactionId(Purchase purchase) =>
+      _asPurchaseIOS(purchase)?.originalTransactionIdentifierIOS;
+
+  String _transactionId(Purchase purchase) {
+    if (purchase is PurchaseIOS) return purchase.transactionId;
+    if (purchase is PurchaseAndroid) return purchase.transactionId ?? purchase.id;
+    return purchase.id;
+  }
+
+  String? _purchaseReceipt(Purchase purchase) => purchase.purchaseToken;
+
+  void _sortPurchasesByDateDesc(List<Purchase> purchases) {
+    if (purchases.length >= 2) {
+      purchases.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+    }
+  }
+
   Future<void> loginApi({bool isHarshil = true}) async {
     await getIt<AuthService>()
         .login(
@@ -500,12 +520,12 @@ class SubscriptionController extends GetxController {
     await Future.delayed(const Duration(milliseconds: 6500));
 
     printAction("-----> getAvailablePurchases <------");
-    var list = await FlutterInappPurchase.instance.getAvailablePurchases();
+    final list = await FlutterInappPurchase.instance.getAvailablePurchases();
 
-    printAction("list -----> length ------> ${list?.length}");
-    if ((list?.length ?? 0) >= 2) list?.sort((a, b) => b.transactionDate!.compareTo(a.transactionDate!));
+    printAction("list -----> length ------> ${list.length}");
+    _sortPurchasesByDateDesc(list);
 
-    if (list == null || list.isEmpty) {
+    if (list.isEmpty) {
       apiRepeatCount++;
       printAction("----- apiRepeatCount = $apiRepeatCount ------");
       if (apiRepeatCount <= 2) purchasePlan(productItem);
@@ -520,21 +540,21 @@ class SubscriptionController extends GetxController {
     for (int i = 0; i < list.length; i++) {
       printAction("\n productItem.productID ------> ${productItem.productID}");
       printAction("currentPlan?.id ------> ${currentPlan?.id}");
-      printAction("list[i].originalTransactionIdentifierIOS ------> ${list[i].originalTransactionIdentifierIOS}");
+      printAction("list[i].originalTransactionIdentifierIOS ------> ${_originalTransactionId(list[i])}");
       printAction("list[i].productId ---condition--->${list[i].productId}");
-      printAction("list[i].productId ---transactionId--->${list[i].transactionId}");
+      printAction("list[i].productId ---transactionId--->${_transactionId(list[i])}");
       printAction("list[i].productId ---transactionDate--->${list[i].transactionDate}");
-      printAction("list[i].productId ---transactionStateIOS--->${list[i].transactionStateIOS}");
+      printAction("list[i].productId ---purchaseState--->${list[i].purchaseState.value}");
       printAction("currentPlan?.rawPrice--->${currentPlan?.rawPrice}");
-      // printAction("list[i].productId ---transactionReceipt--->");
-      // printAction("list[i].productId ---transactionReceipt--->${list[i].transactionReceipt}");
-      // printAction("list[i].productId ---transactionReceipt--->");
+      // printAction("list[i].productId ---purchaseToken--->");
+      // printAction("list[i].productId ---purchaseToken--->${_purchaseReceipt(list[i])}");
+      // printAction("list[i].productId ---purchaseToken--->");
 
-      if (productItem.productID.trim() == list[i].productId?.trim()) {
+      if (productItem.productID.trim() == list[i].productId.trim()) {
         printAction("if if if if if if aave che");
-        originalTransactionId = list[i].originalTransactionIdentifierIOS;
-        appleTransactionId = list[i].transactionId ?? productItem.purchaseID ?? '';
-        appleReceipt = list[i].transactionReceipt;
+        originalTransactionId = _originalTransactionId(list[i]);
+        appleTransactionId = _transactionId(list[i]).isNotEmpty ? _transactionId(list[i]) : (productItem.purchaseID ?? '');
+        appleReceipt = _purchaseReceipt(list[i]);
         productId = productItem.productID;
         amount = currentPlan?.rawPrice.toString();
         break;
@@ -654,22 +674,25 @@ class SubscriptionController extends GetxController {
     // }
 
     try {
+      var purchaseRequestTimedOut = false;
+
       await FlutterInappPurchase.instance.getAvailablePurchases().timeout(
         Duration(seconds: 30),
         onTimeout: () async {
+          purchaseRequestTimedOut = true;
           apiRepeatCount++;
           printAction("----- apiRepeatCount = $apiRepeatCount ------");
           printAction("--- isShowToast = $isShowToast --- isFromPurchase = $isFromPurchase");
 
           if (apiRepeatCount < 2) restorePurchasePlan(isShowToast: isShowToast, isFromPurchase: isFromPurchase);
-          return null;
+          return <Purchase>[];
         },
       ).then(
         (list) async {
-          printAction("list -----> length ------> ${list?.length}");
+          printAction("list -----> length ------> ${list.length}");
           printAction("----- apiRepeatCount = $apiRepeatCount ------");
 
-          if (list == null) {
+          if (purchaseRequestTimedOut) {
             if (apiRepeatCount >= 2) {
               if (!isFromPurchase && isShowToast) utils.showToast(message: "Please try again after some time.");
               Loading.dismiss();
@@ -680,22 +703,23 @@ class SubscriptionController extends GetxController {
           }
 
           if (list.isNotEmpty) {
-            list.sort((a, b) => b.transactionDate!.compareTo(a.transactionDate!));
+            _sortPurchasesByDateDesc(list);
 
             for (int i = 0; i < list.length; i++) {
-              printAction("\nlist[i].originalTransactionIdentifierIOS ------> ${list[i].originalTransactionIdentifierIOS}");
+              final purchaseOriginalTransactionId = _originalTransactionId(list[i]);
+              printAction("\nlist[i].originalTransactionIdentifierIOS ------> $purchaseOriginalTransactionId");
               printAction("list[i].productId ---condition--->${list[i].productId}");
-              printAction("list[i].productId ---transactionId--->${list[i].transactionId}");
+              printAction("list[i].productId ---transactionId--->${_transactionId(list[i])}");
               printAction("list[i].productId ---transactionDate--->${list[i].transactionDate}");
-              printAction("list[i].productId ---transactionReceipt--->");
-              printAction("list[i].productId ---transactionReceipt--->${list[i].transactionReceipt}");
-              printAction("list[i].productId ---transactionReceipt--->");
+              printAction("list[i].productId ---purchaseToken--->");
+              printAction("list[i].productId ---purchaseToken--->${_purchaseReceipt(list[i])}");
+              printAction("list[i].productId ---purchaseToken--->");
 
-              if (!utils.isValueEmpty(list[i].originalTransactionIdentifierIOS) && !utils.isValueEmpty(list[i].originalTransactionIdentifierIOS)) {
+              if (!utils.isValueEmpty(purchaseOriginalTransactionId)) {
                 printAction("----- if if if if if");
-                originalTransactionId = list[i].originalTransactionIdentifierIOS;
-                appleTransactionId = list[i].transactionId;
-                appleReceipt = list[i].transactionReceipt;
+                originalTransactionId = purchaseOriginalTransactionId;
+                appleTransactionId = _transactionId(list[i]);
+                appleReceipt = _purchaseReceipt(list[i]);
                 if (!isFromPurchase) productId = list[i].productId;
                 break;
               }
@@ -785,23 +809,26 @@ class SubscriptionController extends GetxController {
     Loading.show();
 
     try {
+      var purchaseRequestTimedOut = false;
+
       await FlutterInappPurchase.instance.getAvailablePurchases().timeout(
         Duration(seconds: 30),
         onTimeout: () async {
+          purchaseRequestTimedOut = true;
           apiRepeatCount++;
           printAction("----- apiRepeatCount = $apiRepeatCount ------");
 
           if (apiRepeatCount < 2) restorePurchasePlanAndroid(isShowToast: isShowToast);
-          return null;
+          return <Purchase>[];
         },
       ).then(
         (list) async {
-          printAction("list -----> length ------> ${list?.length}");
+          printAction("list -----> length ------> ${list.length}");
 
-          if (list == null) return;
+          if (purchaseRequestTimedOut) return;
 
           if (list.isNotEmpty) {
-            list.sort((a, b) => b.transactionDate!.compareTo(a.transactionDate!));
+            _sortPurchasesByDateDesc(list);
 
             for (int i = 0; i < list.length; i++) {
               printAction("list[i].productId ---condition--->${list[i].productId}");
@@ -863,16 +890,14 @@ class SubscriptionController extends GetxController {
     printAction("-----> try <------");
     try {
       await FlutterInappPurchase.instance
-          .getPurchaseHistory()
+          .getAvailablePurchases(onlyIncludeActiveItemsIOS: false)
           .timeout(
             Duration(seconds: 30),
-            onTimeout: () => null,
+            onTimeout: () => <Purchase>[],
           )
           .then(
         (list) async {
-          printAction("list -----> length ------> ${list?.length}");
-
-          if (list == null) return;
+          printAction("list -----> length ------> ${list.length}");
 
           if (list.isEmpty) {
             isShowFreeTrial = true;
@@ -908,10 +933,10 @@ class SubscriptionController extends GetxController {
       checkUserPlanApi();
       fetchSubscriptions();
 
-      FlutterInappPurchase.instance.finalize().then((value) async {
-        printAction("----- FlutterInappPurchase finalize value = $value");
-        final val = await FlutterInappPurchase.instance.initialize();
-        printAction("----- FlutterInappPurchase initialize value = $val");
+      FlutterInappPurchase.instance.endConnection().then((value) async {
+        printAction("----- FlutterInappPurchase endConnection value = $value");
+        final val = await FlutterInappPurchase.instance.initConnection();
+        printAction("----- FlutterInappPurchase initConnection value = $val");
       });
     } catch (e) {
       printError("----- onInit Catch error = $e");
@@ -924,7 +949,7 @@ class SubscriptionController extends GetxController {
   void onClose() {
     stream?.cancel();
     stream = null;
-    FlutterInappPurchase.instance.finalize();
+    FlutterInappPurchase.instance.endConnection();
 
     super.onClose();
   }

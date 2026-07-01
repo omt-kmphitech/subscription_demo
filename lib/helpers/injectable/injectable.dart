@@ -5,11 +5,10 @@ import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart' as i;
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import 'package:subscription_demo/helpers/all.dart';
-import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 import 'package:subscription_demo/helpers/injectable/injectable.config.dart';
-
 import 'package:subscription_demo/ui/subscription/subscription_screen.dart';
 
+import '../../l10n/app_localizations.dart';
 import 'Interceptor/token_interceptor.dart';
 
 final getIt = GetIt.instance;
